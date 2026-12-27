@@ -1,3 +1,114 @@
+#if SPT50
+using AutoIFF.Codebase;
+using Comfort.Common;
+using EFT;
+using HarmonyLib;
+using SPTushonka.Reflection.Patching;
+using System;
+using System.Collections.Generic;
+using System.Reflection;
+
+namespace AutoIFF.Patches
+{
+    internal class TraitorDetectionPatch : ModulePatch
+    {
+        private static readonly HashSet<string> ProvokedRules = new HashSet<string>
+        {
+            "ByHit", "Revenge", "Call", "Warn", "Gesture", "Pairs", "ByFollow", "Khorovod"
+        };
+        private static readonly HashSet<int> alertedGroups = new HashSet<int>();
+        private static GameWorld alertedWorld;
+
+        private static bool failureLogged;
+
+        protected override MethodBase GetTargetMethod()
+        {
+            return AccessTools.Method(typeof(BotGroupHostility), nameof(BotGroupHostility.UpdatePlayerHostilityCollection));
+        }
+        [PatchPrefix]
+        private static void Prefix(BotGroupHostility __instance, IPlayer player, out bool __state)
+        {
+            __state = false;
+
+            try
+            {
+                var mainPlayer = Singleton<GameWorld>.Instance?.MainPlayer;
+                if (mainPlayer == null || !GameObjects.Same(player, mainPlayer)) return;
+                if (mainPlayer.Side != EPlayerSide.Savage) return;
+
+                var enemies = __instance.Enemies;
+                __state = enemies != null && !enemies.ContainsKey(player);
+            }
+            catch (Exception ex)
+            {
+                LogFailure(ex);
+            }
+        }
+
+        [PatchPostfix]
+        private static void Postfix(BotGroupHostility __instance, IPlayer player, HostilityEvaluationResult status, bool __state)
+        {
+            if (!__state) return;
+
+            try
+            {
+                if (!__instance.Enemies.ContainsKey(player)) return;
+
+                var group = __instance.OwnedGroup;
+                if (group == null) return;
+
+                WildSpawnType role = group.InitialBotType;
+                string rule = status?.Rule;
+                bool scavGroup = IsScavRole(role);
+                bool traitor = scavGroup && rule != null && ProvokedRules.Contains(rule);
+
+                Plugin.Log.LogDebug($"Group of {role} listed the player as an enemy (rule {rule}): "
+                    + (traitor ? "counted as traitor alert." : scavGroup ? "ignored, not provoked in this raid." : "ignored, not a Scav group."));
+
+                if (!traitor) return;
+
+                var world = Singleton<GameWorld>.Instance;
+                if (!GameObjects.Same(world, alertedWorld))
+                {
+                    alertedWorld = world;
+                    alertedGroups.Clear();
+                }
+
+                if (!alertedGroups.Add(group.Id)) return;
+
+                var manager = world.MainPlayer.GetComponent<IdentifierManager>();
+                if (manager != null)
+                    manager.SetTraitor();
+            }
+            catch (Exception ex)
+            {
+                LogFailure(ex);
+            }
+        }
+        private static void LogFailure(Exception ex)
+        {
+            if (failureLogged) return;
+            failureLogged = true;
+            Plugin.Log.LogWarning($"Traitor check failed (logged once): {ex}");
+        }
+
+        private static bool IsScavRole(WildSpawnType role)
+        {
+            switch (role)
+            {
+                case WildSpawnType.assault:
+                case WildSpawnType.assaultGroup:
+                case WildSpawnType.marksman:
+                case WildSpawnType.cursedAssault:
+                case WildSpawnType.crazyAssaultEvent:
+                    return true;
+                default:
+                    return false;
+            }
+        }
+    }
+}
+#else
 using AutoIFF.Codebase;
 using Comfort.Common;
 using EFT;
@@ -39,7 +150,7 @@ namespace AutoIFF.Patches
                 bool scavGroup = IsScavRole(role);
                 bool arrival = IsArrivalCause(cause);
                 bool traitor = scavGroup && !arrival;
-                Plugin.Log.LogDebug($"[AutoIFF] Group of {role} listed the player as an enemy (cause {cause}): "
+                Plugin.Log.LogDebug($"Group of {role} listed the player as an enemy (cause {cause}): "
                     + (traitor ? "counted as traitor alert." : scavGroup ? "ignored, hostile on arrival." : "ignored, not a Scav group."));
 
                 if (traitor)
@@ -50,7 +161,7 @@ namespace AutoIFF.Patches
                 if (!failureLogged)
                 {
                     failureLogged = true;
-                    Plugin.Log.LogWarning($"[AutoIFF] Traitor check failed (logged once): {ex}");
+                    Plugin.Log.LogWarning($"Traitor check failed (logged once): {ex}");
                 }
             }
         }
@@ -85,3 +196,4 @@ namespace AutoIFF.Patches
         }
     }
 }
+#endif

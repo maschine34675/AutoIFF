@@ -6,6 +6,10 @@ using System;
 using System.Collections.Generic;
 using BepInEx.Configuration;
 using UnityEngine;
+#if SPT50
+using BepInEx.Unity.IL2CPP.Configuration;
+using Il2CppInterop.Runtime.Attributes;
+#endif
 
 namespace AutoIFF.Codebase
 {
@@ -67,14 +71,15 @@ namespace AutoIFF.Codebase
 
         public static bool isRaidOver;
 
+#if SPT50
+        public IdentifierManager(IntPtr pointer) : base(pointer) { }
+
+#endif
         static readonly int LayerMaskBots = LayerMask.GetMask("Player", "Foliage", "HighPolyCollider", "Terrain")
                                             & ~(1 << LayerMask.NameToLayer("Ignore Raycast"));
 
         private void Awake()
         {
-            player = Singleton<GameWorld>.Instance.MainPlayer;
-            playerCamera = Singleton<PlayerCameraController>.Instance.Camera;
-
             labelStyle = new GUIStyle
             {
                 fontSize = 22,
@@ -90,12 +95,14 @@ namespace AutoIFF.Codebase
                 normal = new GUIStyleState { textColor = new Color(1f, 0.45f, 0f) },
                 alignment = TextAnchor.MiddleCenter
             };
+            player = GetComponent<Player>();
+            playerCamera = Singleton<PlayerCameraController>.Instance?.Camera;
 
-            if (player == null) Plugin.Log.LogError("[AutoIFF] MainPlayer is null on Awake.");
-            if (playerCamera == null) Plugin.Log.LogError("[AutoIFF] PlayerCamera is null on Awake.");
+            if (player == null) Plugin.Log.LogError("IdentifierManager added to an object without a player.");
+            if (playerCamera == null) Plugin.Log.LogInfo("Player camera not available yet — Update picks it up once it exists.");
 
             ReloadConfig();
-            Plugin.Log.LogInfo("[AutoIFF] IdentifierManager attached.");
+            Plugin.Log.LogInfo("IdentifierManager attached.");
         }
 
         public void ReloadConfig()
@@ -122,7 +129,7 @@ namespace AutoIFF.Codebase
             rangeCombined = Plugin.IdentificationRange.Value + (searchLevel * 2f);
             if (searchElite) rangeCombined *= 1.5f;
 
-            Plugin.Log.LogInfo($"[AutoIFF] Skill scaling applied — duration: {durationCombined:F2}s, distMult: {distanceMultCombined:F3}, range: {rangeCombined:F0}m");
+            Plugin.Log.LogInfo($"Skill scaling applied — duration: {durationCombined:F2}s, distMult: {distanceMultCombined:F3}, range: {rangeCombined:F0}m");
         }
 
         private void Update()
@@ -139,7 +146,11 @@ namespace AutoIFF.Codebase
 
             if (Plugin.ActivationMode.Value == EActivationMode.Hotkey)
             {
+#if SPT50
+                if (IsPressed(Plugin.ActivationHotkey.Value))
+#else
                 if (Plugin.ActivationHotkey.Value.IsDown())
+#endif
                     hotkeyActive = !hotkeyActive;
                 if (!hotkeyActive) { ResetIdentification(); return; }
             }
@@ -164,7 +175,7 @@ namespace AutoIFF.Codebase
             GameObject hitObject = hit.collider.gameObject;
             Player target = hitObject.GetComponentInParent<Player>();
 
-            if (target == null || ReferenceEquals(target, player))
+            if (target == null || GameObjects.Same(target, player))
             {
                 string layerName = LayerMask.LayerToName(hitObject.layer).ToLower();
                 if (layerName == "foliage" && hit.distance < rangeCombined)
@@ -237,6 +248,20 @@ namespace AutoIFF.Codebase
                 }
             }
         }
+
+#if SPT50
+        [HideFromIl2Cpp]
+        private static bool IsPressed(KeyboardShortcut shortcut)
+        {
+            if (shortcut.MainKey == KeyCode.None || !Input.GetKeyDown(shortcut.MainKey))
+                return false;
+            foreach (KeyCode modifier in shortcut.Modifiers)
+                if (!Input.GetKey(modifier))
+                    return false;
+            return true;
+        }
+
+#endif
         private static BotOwner GetBotOwner(Player target)
         {
             return target.AIData?.BotOwner ?? target.GetComponent<BotOwner>();
@@ -246,18 +271,26 @@ namespace AutoIFF.Codebase
         {
             var world = Singleton<GameWorld>.Instantiated ? Singleton<GameWorld>.Instance : null;
             return world != null
-                && ReferenceEquals(world.MainPlayer, player)
+                && GameObjects.Same(world.MainPlayer, player)
                 && player.HealthController != null
                 && player.HealthController.IsAlive;
         }
-        private void GetBotRelation(BotOwner bot, Player target, out bool ally, out bool hostile)
+#if SPT50
+        [HideFromIl2Cpp]
+#endif
+        private void GetBotRelation(BotOwner bot, Player target, out bool ally, out bool hostile, out bool warned)
         {
             ally = false;
+            warned = false;
             bool groupEnemy = false;
 
             var group = bot.BotsGroup;
             if (group != null)
             {
+#if SPT50
+                ally = group.IsAlly(player);
+                warned = group.BotGroupHostility?.Warns?.ContainsKey(player) == true;
+#else
                 var allies = group.Allies;
                 for (int i = 0; allies != null && i < allies.Count; i++)
                 {
@@ -267,16 +300,17 @@ namespace AutoIFF.Codebase
                         break;
                     }
                 }
+#endif
 
                 groupEnemy = group.IsEnemy(player);
             }
 
             var enemyInfos = bot.EnemiesController?.EnemyInfos;
             bool botEnemy = enemyInfos != null && enemyInfos.ContainsKey(player);
-            if (!ReferenceEquals(target, lastLoggedTarget))
+            if (!GameObjects.Same(target, lastLoggedTarget))
             {
                 lastLoggedTarget = target;
-                Plugin.Log.LogDebug($"[AutoIFF] Stance for {target.ProfileId}: ally={ally} groupEnemy={groupEnemy} botEnemy={botEnemy}");
+                Plugin.Log.LogDebug($"Stance for {target.ProfileId}: ally={ally} groupEnemy={groupEnemy} botEnemy={botEnemy} warned={warned}");
             }
 
             hostile = !ally && (groupEnemy || botEnemy);
@@ -300,7 +334,7 @@ namespace AutoIFF.Codebase
                 if (!nameLookupWarned)
                 {
                     nameLookupWarned = true;
-                    Plugin.Log.LogWarning($"[AutoIFF] Name lookup failed, falling back to the raw nickname: {ex.GetType().Name}");
+                    Plugin.Log.LogWarning($"Name lookup failed, falling back to the raw nickname: {ex.GetType().Name}");
                 }
                 return info.Nickname;
             }
@@ -312,6 +346,9 @@ namespace AutoIFF.Codebase
             return Plugin.FikaPresent && FikaCompat.IsObserved(target);
         }
 
+#if SPT50
+        [HideFromIl2Cpp]
+#endif
         private bool TryClassify(Player target, out TargetClassification result)
         {
             result = default;
@@ -320,8 +357,10 @@ namespace AutoIFF.Codebase
             BotOwner bot = GetBotOwner(target);
             if (bot != null)
             {
-                GetBotRelation(bot, target, out bool ally, out bool hostile);
-                result.Stance = hostile ? ETargetStance.Hostile : ETargetStance.Friendly;
+                GetBotRelation(bot, target, out bool ally, out bool hostile, out bool warned);
+                result.Stance = hostile ? ETargetStance.Hostile
+                    : warned && !ally ? ETargetStance.Wary
+                    : ETargetStance.Friendly;
                 result.RoleLabel = GetBotRoleLabel(target);
                 result.IsTeammate = ally;
                 known = true;
@@ -344,6 +383,9 @@ namespace AutoIFF.Codebase
             }
             return known;
         }
+#if SPT50
+        [HideFromIl2Cpp]
+#endif
         private static bool TryGetHealth(Player target, out float current, out float max)
         {
             current = 0f;
@@ -366,7 +408,7 @@ namespace AutoIFF.Codebase
             catch (Exception ex)
             {
                 healthLookupDisabled = true;
-                Plugin.Log.LogWarning($"[AutoIFF] Health lookup failed, health stays hidden for this session: {ex.GetType().Name}");
+                Plugin.Log.LogWarning($"Health lookup failed, health stays hidden for this session: {ex.GetType().Name}");
                 return false;
             }
         }
@@ -383,7 +425,7 @@ namespace AutoIFF.Codebase
                     return null;
             }
 
-            if (!ReferenceEquals(target, nameCacheTarget))
+            if (!GameObjects.Same(target, nameCacheTarget))
             {
                 nameCacheTarget = target;
                 nameCache = GetDisplayName(target);
@@ -452,6 +494,9 @@ namespace AutoIFF.Codebase
             displayColor = Color.green;
         }
 
+#if SPT50
+        [HideFromIl2Cpp]
+#endif
         private static string ComposeLabel(string stanceText, float distance, in TargetClassification c)
         {
             string text = stanceText;
@@ -537,6 +582,26 @@ namespace AutoIFF.Codebase
                 case WildSpawnType.infectedCivil:
                 case WildSpawnType.infectedLaborant:
                 case WildSpawnType.infectedTagilla: return "Infected";
+#if SPT50
+                case WildSpawnType.infectedScreamer: return "Infected";
+                case WildSpawnType.blackDivision: return "Black Division";
+                case WildSpawnType.vsRF: return "VSRF";
+                case WildSpawnType.vsRFSniper: return "VSRF Sniper";
+                case WildSpawnType.vsRFFight: return "VSRF Fighter";
+                case WildSpawnType.assaultTutorial: return "Scav (Tutorial)";
+                case WildSpawnType.sentry: return "Sentry";
+                case WildSpawnType.civilian: return "Civilian";
+                case WildSpawnType.exUsecFree: return "Rogue (Free)";
+                case WildSpawnType.bossWedge: return "Boss (Wedge)";
+                case WildSpawnType.bossWedgeLab: return "Boss (Wedge, Lab)";
+                case WildSpawnType.followerWedgeLab: return "Wedge Guard (Lab)";
+                case WildSpawnType.bossBullyBlackDiv: return "Boss (Reshala, Black Division)";
+                case WildSpawnType.followerBullyBlackDiv: return "Reshala Guard (Black Division)";
+                case WildSpawnType.pmcBotBlackDiv: return "Raider (Black Division)";
+                case WildSpawnType.pmcBotBlackDivSeason: return "Raider (Black Division, Season)";
+                case WildSpawnType.bossScourgeEventLab: return "Boss (Scourge, Event)";
+                case WildSpawnType.followerScourgeEventLab: return "Scourge Guard (Event)";
+#endif
                 default: return settings.Role.ToString();
             }
         }
@@ -558,14 +623,14 @@ namespace AutoIFF.Codebase
         {
             traitorAlertCount++;
             traitorAlertUntil = Time.time + Plugin.TraitorAlertDuration.Value;
-            Plugin.Log.LogInfo($"[AutoIFF] Scav traitor alert #{traitorAlertCount}.");
+            Plugin.Log.LogInfo($"Scav traitor alert #{traitorAlertCount}.");
         }
         public void SetSelfTraitor()
         {
             if (selfTraitor) return;
             selfTraitor = true;
             SetTraitor();
-            Plugin.Log.LogInfo("[AutoIFF] Local scav damaged an innocent scav — assuming traitor status (Fika client heuristic).");
+            Plugin.Log.LogInfo("Local scav damaged an innocent scav — assuming traitor status (Fika client heuristic).");
         }
 
         private void CleanupMemoryIfNeeded()
@@ -624,7 +689,7 @@ namespace AutoIFF.Codebase
             traitorAlertUntil = 0f;
             traitorAlertCount = 0;
             identifiedBots.Clear();
-            Plugin.Log.LogInfo("[AutoIFF] IdentifierManager destroyed.");
+            Plugin.Log.LogInfo("IdentifierManager destroyed.");
         }
     }
 }

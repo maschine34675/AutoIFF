@@ -62,6 +62,9 @@ namespace AutoIFF.Codebase
                     return localSide == EPlayerSide.Usec ? ETargetStance.Wary : ETargetStance.Hostile;
 
                 case WildSpawnType.shooterBTR:
+#if SPT50
+                case WildSpawnType.sentry:
+#endif
                     return ETargetStance.Wary;
 
                 default:
@@ -93,9 +96,14 @@ namespace AutoIFF.Codebase
                 case WildSpawnType.sectantOni:
                 case WildSpawnType.sectantPriest:
                 case WildSpawnType.sectactPriestEvent:
+#if SPT50
+                case WildSpawnType.bossKnight:
+                case WildSpawnType.pmcBotBlackDivSeason:
+#else
                 case WildSpawnType.bossKilla:
                 case WildSpawnType.bossKillaAgro:
                 case WildSpawnType.bossKojaniy:
+#endif
                 case WildSpawnType.followerBigPipe:
                 case WildSpawnType.followerBirdEye:
                 case WildSpawnType.bossZryachiy:
@@ -106,6 +114,9 @@ namespace AutoIFF.Codebase
                 case WildSpawnType.infectedCivil:
                 case WildSpawnType.infectedLaborant:
                 case WildSpawnType.infectedTagilla:
+#if SPT50
+                case WildSpawnType.infectedScreamer:
+#endif
                     return ETargetStance.Hostile;
                 default:
                     return ETargetStance.Wary;

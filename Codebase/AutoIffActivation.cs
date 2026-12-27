@@ -20,11 +20,17 @@ namespace AutoIFF.Codebase
 
             if (!shouldActivate)
             {
-                Plugin.Log.LogInfo($"[AutoIFF] Skipping activation (mode={Plugin.ActivationMode.Value}, side={player.Side}).");
+                Plugin.Log.LogInfo($"Skipping activation (mode={Plugin.ActivationMode.Value}, side={player.Side}).");
                 return;
             }
 
+#if SPT50
+            IdentifierManager manager = player.GetComponent<IdentifierManager>();
+            if (manager == null)
+                manager = player.gameObject.AddComponent<IdentifierManager>();
+#else
             IdentifierManager manager = player.GetOrAddComponent<IdentifierManager>();
+#endif
             IdentifierManager.isRaidOver = false;
             manager.ReloadConfig();
 
@@ -37,7 +43,7 @@ namespace AutoIFF.Codebase
 
             manager.ApplySkillScaling(attentionLevel, perceptionLevel, searchLevel, isAttentionElite, isPerceptionElite, isSearchElite);
 
-            Plugin.Log.LogInfo($"[AutoIFF] Active as {(isScav ? "Scav" : "PMC")} ({reason}). Attention {attentionLevel}, Perception {perceptionLevel}, Search {searchLevel}.");
+            Plugin.Log.LogInfo($"Active as {(isScav ? "Scav" : "PMC")} ({reason}). Attention {attentionLevel}, Perception {perceptionLevel}, Search {searchLevel}.");
         }
     }
 }

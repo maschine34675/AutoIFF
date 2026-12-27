@@ -3,12 +3,19 @@ using System.Runtime.CompilerServices;
 using AutoIFF.Codebase;
 using AutoIFF.Patches;
 using BepInEx;
-using BepInEx.Bootstrap;
 using BepInEx.Configuration;
 using BepInEx.Logging;
 using EFT;
-using SPT.Reflection.Patching;
 using UnityEngine;
+#if SPT50
+using BepInEx.Unity.IL2CPP;
+using BepInEx.Unity.IL2CPP.Configuration;
+using Il2CppInterop.Runtime.Injection;
+using SPTushonka.Reflection.Patching;
+#else
+using BepInEx.Bootstrap;
+using SPT.Reflection.Patching;
+#endif
 
 namespace AutoIFF
 {
@@ -30,12 +37,21 @@ namespace AutoIFF
     [BepInPlugin("com.maschine.AutoIFF", "maschine-AutoIFF", PluginVersion)]
     [BepInDependency("Light.LightsAutomaticIdentiier", BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency(FikaGuid, BepInDependency.DependencyFlags.SoftDependency)]
+#if SPT50
+    [BepInDependency("com.sptushonka.core", ">=5.0.0")]
+    public class Plugin : BasePlugin
+#else
     public class Plugin : BaseUnityPlugin
+#endif
     {
-        public const string PluginVersion = "2.1.0";
+        public const string PluginVersion = "3.0.0";
         public const string FikaGuid = "com.fika.core";
 
+#if SPT50
+        public static new ManualLogSource Log;
+#else
         public static ManualLogSource Log;
+#endif
         public static bool FikaPresent { get; private set; }
 
         public static ConfigEntry<EActivationMode> ActivationMode;
@@ -53,20 +69,19 @@ namespace AutoIFF
         public static ConfigEntry<bool> ShowTraitorWarning;
         public static ConfigEntry<float> TraitorAlertDuration;
 
-        private const string OldModGuid = "Light.LightsAutomaticIdentiier"; // typo is intentional — that's the original GUID
+        private const string OldModGuid = "Light.LightsAutomaticIdentiier";
 
         private static Plugin instance;
         private static LocalPlayerWatcher playerWatcher;
-        public static void StartWatchingLocalPlayer()
+        public static void StartWatchingLocalPlayer(GameWorld raidWorld)
         {
             if (instance == null)
                 return;
 
             if (playerWatcher == null)
-                playerWatcher = instance.gameObject.AddComponent<LocalPlayerWatcher>();
+                playerWatcher = instance.AddPluginComponent<LocalPlayerWatcher>();
 
-            playerWatcher.Reset();
-            playerWatcher.enabled = true;
+            playerWatcher.Begin(raidWorld);
         }
         public static void NoteLocalPlayerActivated(Player player)
         {
@@ -76,23 +91,44 @@ namespace AutoIFF
         public static void StopWatchingLocalPlayer()
         {
             if (playerWatcher != null)
-                playerWatcher.enabled = false;
+                playerWatcher.Stop();
         }
 
+#if SPT50
+        public override void Load()
+        {
+            Log = base.Log;
+            Initialize();
+        }
+
+        private T AddPluginComponent<T>() where T : MonoBehaviour => AddComponent<T>();
+
+        private static bool IsLoaded(string guid) => IL2CPPChainloader.Instance.Plugins.ContainsKey(guid);
+#else
         private void Awake()
         {
             Log = Logger;
+            Initialize();
+        }
+
+        private T AddPluginComponent<T>() where T : MonoBehaviour => gameObject.AddComponent<T>();
+
+        private static bool IsLoaded(string guid) => Chainloader.PluginInfos.ContainsKey(guid);
+#endif
+
+        private void Initialize()
+        {
             instance = this;
 
-            if (Chainloader.PluginInfos.ContainsKey(OldModGuid))
+            if (IsLoaded(OldModGuid))
             {
-                Log.LogError("[AutoIFF] ════════════════════════════════════════════");
-                Log.LogError("[AutoIFF] CONFLICT: Original LightsAutomaticIdentifier detected!");
-                Log.LogError("[AutoIFF] Both mods running simultaneously will cause issues.");
-                Log.LogError("[AutoIFF] Please remove the old DLL from BepInEx/plugins/.");
-                Log.LogError($"[AutoIFF] AutoIFF v{PluginVersion} has NOT been activated.");
-                Log.LogError("[AutoIFF] ════════════════════════════════════════════");
-                gameObject.AddComponent<ConflictWarningGui>();
+                Log.LogError("════════════════════════════════════════════");
+                Log.LogError("CONFLICT: Original LightsAutomaticIdentifier detected!");
+                Log.LogError("Both mods running simultaneously will cause issues.");
+                Log.LogError("Please remove the old DLL from BepInEx/plugins/.");
+                Log.LogError($"AutoIFF v{PluginVersion} has NOT been activated.");
+                Log.LogError("════════════════════════════════════════════");
+                AddPluginComponent<ConflictWarningGui>();
                 return;
             }
             ActivationMode = Config.Bind("General", "ActivationMode", EActivationMode.Automatic,
@@ -156,6 +192,10 @@ namespace AutoIFF
                     "How long (seconds) the traitor warning stays on screen per alert. Each newly alerted Scav group resets the timer.",
                     new AcceptableValueRange<float>(1f, 15f)));
 
+#if SPT50
+            ClassInjector.RegisterTypeInIl2Cpp<IdentifierManager>();
+#endif
+
             FikaPresent = DetectFika();
 
             bool identificationReady = TryEnable(new MatchStartedPatchLAI());
@@ -163,12 +203,12 @@ namespace AutoIFF
             TryEnable(new TraitorDetectionPatch());
 
             if (!identificationReady)
-                Log.LogError("[AutoIFF] The raid-start patch could not be applied — no targets will be identified this session.");
+                Log.LogError("The raid-start patch could not be applied — no targets will be identified this session.");
 
             if (FikaPresent && !EnableFikaPatches())
             {
                 FikaPresent = false;
-                Log.LogWarning("[AutoIFF] Fika detected, but the Fika patches failed to apply — Fika support disabled.");
+                Log.LogWarning("Fika detected, but the Fika patches failed to apply — Fika support disabled.");
             }
 
             Log.LogInfo($"AutoIFF v{PluginVersion} loaded.");
@@ -176,18 +216,18 @@ namespace AutoIFF
 
         private static bool DetectFika()
         {
-            if (!Chainloader.PluginInfos.ContainsKey(FikaGuid))
+            if (!IsLoaded(FikaGuid))
                 return false;
 
             try
             {
                 FikaCompat.Probe();
-                Log.LogInfo("[AutoIFF] Fika detected — coop IFF support enabled.");
+                Log.LogInfo("Fika detected — coop IFF support enabled.");
                 return true;
             }
             catch (Exception ex)
             {
-                Log.LogWarning($"[AutoIFF] Fika detected, but its types do not match this AutoIFF build — Fika support disabled. ({ex.GetType().Name})");
+                Log.LogWarning($"Fika detected, but its types do not match this AutoIFF build — Fika support disabled. ({ex.GetType().Name})");
                 return false;
             }
         }
@@ -214,7 +254,7 @@ namespace AutoIFF
             }
             catch (Exception ex)
             {
-                Log.LogError($"[AutoIFF] Patch {patch.GetType().Name} could not be applied: {ex.Message}");
+                Log.LogError($"Patch {patch.GetType().Name} could not be applied: {ex.Message}");
                 return false;
             }
         }
@@ -233,7 +273,7 @@ namespace AutoIFF
             }
             catch (Exception ex)
             {
-                Log.LogWarning($"[AutoIFF] Could not roll back the observed-shot patch: {ex.Message}");
+                Log.LogWarning($"Could not roll back the observed-shot patch: {ex.Message}");
             }
 
             return false;
@@ -243,6 +283,10 @@ namespace AutoIFF
     internal class ConflictWarningGui : MonoBehaviour
     {
         private GUIStyle style;
+#if SPT50
+
+        public ConflictWarningGui(IntPtr pointer) : base(pointer) { }
+#endif
 
         private void Awake()
         {

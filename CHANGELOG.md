@@ -2,6 +2,51 @@
 
 ## [Unreleased]
 
+## [3.0.0]
+
+### Forge version notes
+- Version for SPT 5.0. It does not run on older SPT versions; for SPT 4.1 use 2.1.1.
+- Not tested on SPT 5.0 yet: coop raids with Fika.
+
+### Changed
+- Ported to SPT 5.0. Settings and the config file are unchanged.
+- The Scav traitor alert follows the hostility rules of SPT 5.0: it counts a Scav
+  group that newly lists you as an enemy through a rule that reacts to something
+  you did.
+- Targets whose group only warns you so far, such as PMCs towards a player Scav,
+  are shown as Wary in orange instead of Friendly.
+- The toggle key of Hotkey mode also works while other keys, such as movement
+  keys, are held.
+- Fika support needs Fika 3.0 or newer.
+- When you join a coop raid as a player Scav, Killa and Shturman are shown as Wary
+  instead of Hostile, and Knight as Hostile, matching the SPT 5.0 bot data.
+- New bot types have readable names.
+
+## [2.1.1]
+
+### Forge version notes
+- Fixed target identification staying blank for a whole raid after you had died
+  in the previous coop raid (Fika).
+
+### Fixed
+- After the local player died in a raid that kept running, the respawn watcher
+  outlived the raid and broke identification in the next one. Fika keeps the raid
+  running after death for spectating, and a respawn mod keeps it running while its
+  death prompt is open (Redeploy, when the raid is then ended from that prompt),
+  so the dead player is unregistered while the game is still in progress — which
+  the raid-end patch treats as a possible respawn. At
+  raid end `ClientGameWorld.UnregisterPlayer` no longer reaches the patched base
+  method for a player that is not registered any more, so the patch never saw the
+  raid end. While the next raid was still loading, the watcher attached the
+  identifier to the new player. Under Fika the player camera controller did not
+  exist yet at that point: the component's setup threw, and the raid-start
+  activation then reused that half-built component for the whole raid. The
+  watcher is now bound to the GameWorld of the raid that started it and stops as
+  soon as that world is gone or replaced, and the component's setup no longer
+  throws when the camera is not available yet; Update picks it up once it exists,
+  as it already did after a respawn. Thanks to deMathias for the report and the
+  analysis (#1).
+
 ## [2.1.0]
 
 ### Forge version notes

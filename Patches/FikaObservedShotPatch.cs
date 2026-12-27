@@ -6,7 +6,11 @@ using EFT;
 using EFT.Ballistics;
 using Fika.Core.Main.Players;
 using HarmonyLib;
+#if SPT50
+using SPTushonka.Reflection.Patching;
+#else
 using SPT.Reflection.Patching;
+#endif
 
 namespace AutoIFF.Patches
 {
@@ -20,7 +24,7 @@ namespace AutoIFF.Patches
 
                 Player mainPlayer = Singleton<GameWorld>.Instance?.MainPlayer;
                 if (mainPlayer == null || mainPlayer.Side != EPlayerSide.Savage) return;
-                if (!ReferenceEquals(damageInfo.Player?.iPlayer, mainPlayer)) return;
+                if (!GameObjects.Same(damageInfo.Player?.iPlayer, mainPlayer)) return;
 
                 var settings = victim.Profile?.Info?.Settings;
                 if (settings == null || settings.Role.IsHostileToEverybody()) return;
@@ -29,7 +33,7 @@ namespace AutoIFF.Patches
             }
             catch (Exception ex)
             {
-                Plugin.Log.LogDebug($"[AutoIFF] Self-traitor check failed: {ex}");
+                Plugin.Log.LogDebug($"Self-traitor check failed: {ex}");
             }
         }
     }

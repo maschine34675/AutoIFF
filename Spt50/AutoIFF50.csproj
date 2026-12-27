@@ -1,0 +1,84 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The SPT 5.0 build (EFT 1.3.5 on IL2CPP, BepInXDX 6, .NET 10). It compiles the sources of the SPT 4.1
+       project one folder up with the symbol SPT50 set; what exists only for 5.0 lives in this folder. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>maschine-AutoIFF</AssemblyName>
+    <RootNamespace>AutoIFF</RootNamespace>
+    <Authors>maschine</Authors>
+    <Company>https://github.com/maschine34675/AutoIFF</Company>
+    <Copyright></Copyright>
+    <!-- One place for the version: the literal in ..\Plugin.cs, which BepInPlugin needs anyway. -->
+    <Version>$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)..\Plugin.cs')), '&quot;(\d+\.\d+\.\d+)&quot;').Groups[1].Value)</Version>
+    <AssemblyVersion>$(Version)</AssemblyVersion>
+    <FileVersion>$(Version)</FileVersion>
+    <DefineConstants>$(DefineConstants);SPT50</DefineConstants>
+    <Configurations>Debug;Release</Configurations>
+    <Configuration Condition="'$(Configuration)' == ''">Release</Configuration>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <Deterministic>true</Deterministic>
+    <OutputPath>bin\$(Configuration)\</OutputPath>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <!-- The SPT 5.0 install is a sibling of the 4.1 install this working copy sits in. Only the deploy step uses it.
+         Overridable with -p:SPT50Path=... -->
+    <SPT50Path Condition="'$(SPT50Path)' == ''">$(MSBuildThisFileDirectory)..\..\..\..\SPT50</SPT50Path>
+    <!-- Fika for SPT 5.0, compile-time reference only; override with -p:Fika50Path=... -->
+    <Fika50Path Condition="'$(Fika50Path)' == '' And Exists('$(SPT50Path)\BepInEx\plugins\Fika\Fika.Core.dll')">$(SPT50Path)</Fika50Path>
+    <Fika50Path Condition="'$(Fika50Path)' == '' And Exists('$(SPT50Path)Fika\BepInEx\plugins\Fika\Fika.Core.dll')">$(SPT50Path)Fika</Fika50Path>
+    <Fika50Path Condition="'$(Fika50Path)' == '' And Exists('C:\SPT\Development\.tooling\fika-3.0.0\BepInEx\plugins\Fika\Fika.Core.dll')">C:\SPT\Development\.tooling\fika-3.0.0</Fika50Path>
+  </PropertyGroup>
+
+  <!-- GameLibs brings the Unity reference assemblies and SPT's IL2CPP analyzers with it. -->
+  <ItemGroup>
+    <PackageReference Include="BepInEx.Unity.IL2CPP" Version="6.0.0-be.94" IncludeAssets="compile" PrivateAssets="all" />
+    <PackageReference Include="EscapeFromTushonka.GameLibs" Version="1.3.5.1-48982.8" PrivateAssets="all" />
+    <PackageReference Include="SPTushonka.Modules" Version="5.0.0" IncludeAssets="compile" PrivateAssets="all" />
+    <Reference Include="Fika.Core">
+      <HintPath>$(Fika50Path)\BepInEx\plugins\Fika\Fika.Core.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="**\*.cs" Exclude="bin\**;obj\**" />
+    <Compile Include="..\*.cs" Link="Shared\%(Filename)%(Extension)" />
+    <Compile Include="..\Codebase\*.cs" Link="Shared\Codebase\%(Filename)%(Extension)" />
+    <Compile Include="..\Patches\*.cs" Link="Shared\Patches\%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <Target Name="EnsureFika50Reference" BeforeTargets="ResolveAssemblyReferences">
+    <Error Condition="!Exists('$(Fika50Path)\BepInEx\plugins\Fika\Fika.Core.dll')"
+           Text="Fika.Core.dll not found under '$(Fika50Path)\BepInEx\plugins\Fika\'. Point the Fika50Path property at a Fika 3.x install for SPT 5.0. Fika is only needed at compile time; the mod runs without it." />
+  </Target>
+
+  <!-- The release zip extracts over the SPT folder and is named for its SPT version: the DLL has the same name in both. -->
+  <Target Name="CreateReleaseZip50" AfterTargets="Build" Condition="'$(Configuration)' == 'Release'">
+    <PropertyGroup>
+      <PackageRoot>$(MSBuildThisFileDirectory)obj\package\</PackageRoot>
+      <PackagePluginDir>$(PackageRoot)BepInEx\plugins\</PackagePluginDir>
+      <ArtifactsDir>$(MSBuildThisFileDirectory)..\dist\</ArtifactsDir>
+      <ReleaseZipPath>$(ArtifactsDir)maschine-AutoIFF-$(Version)-SPT5.0.zip</ReleaseZipPath>
+    </PropertyGroup>
+    <RemoveDir Directories="$(PackageRoot)" />
+    <MakeDir Directories="$(PackagePluginDir);$(ArtifactsDir)" />
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(PackagePluginDir)" />
+    <Delete Files="$(ReleaseZipPath)" />
+    <ZipDirectory SourceDirectory="$(PackageRoot)" DestinationFile="$(ReleaseZipPath)" />
+    <Message Importance="high" Text="Release package created: $(ReleaseZipPath)" />
+  </Target>
+
+  <!-- Off unless asked for: -p:Deploy50=true copies the plugin into the 5.0 install. -->
+  <Target Name="Deploy50" AfterTargets="Build" Condition="'$(Deploy50)' == 'true'">
+    <Error Condition="!Exists('$(SPT50Path)\BepInEx\core')"
+           Text="SPT50Path '$(SPT50Path)' is not an SPT 5.0 install (no BepInEx\core). Set -p:SPT50Path=&lt;your SPT 5.0 folder&gt;." />
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(SPT50Path)\BepInEx\plugins" />
+    <Message Importance="high" Text="deployed to $(SPT50Path)\BepInEx\plugins" />
+  </Target>
+
+</Project>

@@ -124,6 +124,7 @@
     <Compile Include="Codebase\AutoIffActivation.cs" />
     <Compile Include="Codebase\ConfigurationManagerAttributes.cs" />
     <Compile Include="Codebase\FikaCompat.cs" />
+    <Compile Include="Codebase\GameObjects.cs" />
     <Compile Include="Codebase\IdentifierManager.cs" />
     <Compile Include="Codebase\LocalPlayerWatcher.cs" />
     <Compile Include="Patches\FikaObservedShotPatch.cs" />
@@ -139,7 +140,8 @@
            Text="Fika.Core.dll not found under '$(FikaPath)\BepInEx\plugins\Fika\'. Point the FikaPath property at a Fika 2.4.x install for SPT 4.1, e.g. msbuild /p:FikaPath=D:\SPT41Fika. Do not use D:\SPTDevFika - that is the frozen SPT 4.0 install (Fika 2.3.6) and would build against the old API. Fika is only needed at compile time; the mod runs without it." />
   </Target>
   <PropertyGroup>
-    <PostBuildEvent>copy "$(TargetPath)" "$(ProjectDir)\..\..\BepInEx\plugins\$(TargetFileName)"
+    <!-- -p:DeployToSpt=false builds without copying into any game install. -->
+    <PostBuildEvent Condition="'$(DeployToSpt)' != 'false'">copy "$(TargetPath)" "$(ProjectDir)\..\..\BepInEx\plugins\$(TargetFileName)"
 if exist "$(TestClientPath)\BepInEx\plugins\" copy "$(TargetPath)" "$(TestClientPath)\BepInEx\plugins\$(TargetFileName)"</PostBuildEvent>
   </PropertyGroup>
 </Project>
